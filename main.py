@@ -40,6 +40,29 @@ def read_png_size(path):
     return width, height
 
 
+def png_has_iend(path):
+    """True only if the file ends with a complete IEND chunk.
+
+    Walks the PNG chunk list from the signature so a file truncated
+    mid-stream, or one with trailing garbage after IEND, is rejected.
+    """
+    with open(path, "rb") as fh:
+        data = fh.read()
+    if len(data) < 8 or not data.startswith(PNG_MAGIC):
+        return False
+    pos = 8
+    while pos + 8 <= len(data):
+        length = struct.unpack(">I", data[pos:pos + 4])[0]
+        kind = data[pos + 4:pos + 8]
+        end = pos + 8 + length + 4
+        if end > len(data):
+            return False
+        if kind == b"IEND":
+            return length == 0 and end == len(data)
+        pos = end
+    return False
+
+
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     source = os.path.join(here, "entry.png")
@@ -62,8 +85,17 @@ def main():
         print("main.py: entry.png fails the gate: " + "; ".join(problems),
               file=sys.stderr)
         return 1
+    if not png_has_iend(source):
+        print("main.py: entry.png is incomplete: no IEND chunk at the "
+              "end of the file", file=sys.stderr)
+        return 1
 
     shutil.copyfile(source, target)
+    copied = os.path.getsize(target)
+    if copied != nbytes:
+        print(f"main.py: copy incomplete: {copied} of {nbytes} bytes "
+              f"reached {target}", file=sys.stderr)
+        return 1
     digest = hashlib.sha256(open(target, "rb").read()).hexdigest()
     print(f"main.py: wrote {target} "
           f"({nbytes} bytes, {width}x{height}, sha256 {digest})")
